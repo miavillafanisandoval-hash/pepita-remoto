@@ -11,6 +11,7 @@ import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.utils.viewport.FitViewport;
+import com.badlogic.gdx.audio.Music;
 
 public class Main extends ApplicationAdapter {
     // =====================================================
@@ -55,7 +56,19 @@ public class Main extends ApplicationAdapter {
     private Texture btnArribaInactivo;
     private Texture btnAbajoActivo;
     private Texture btnAbajoInactivo;
+    private Texture pantallaVictoria;
+    // =====================================================
+// MONEDAS
+// =====================================================
 
+    private Texture moneda;
+
+    private Array<Rectangle> monedas;
+
+    private int monedasRecolectadas = 0;
+    private Rectangle btnVolverJugar;
+    private Rectangle btnSalirVictoria;
+    private Music musicaFondo;
     private Rectangle rectBtnIzquierda;
     private Rectangle rectBtnDerecha;
     private Rectangle rectBtnArriba;
@@ -78,10 +91,10 @@ public class Main extends ApplicationAdapter {
     private float posYPersonaje = 1070;
 
     //El personaje mide 50 de ancho por 70 de alto
-    private float ancho = 60;
-    private float altoNormal = 90;
+    private float ancho = 120;
+    private float altoNormal = 200;
     //tamaño del personaje al agacharse
-    private float altoCrouch = 60;
+    private float altoCrouch = 150;
 
     //velocidad a la que se mueve el personaje 200 frames por seg.
     private float velocidadMovimiento = 300f;
@@ -99,7 +112,9 @@ public class Main extends ApplicationAdapter {
 
     private boolean estaSaltando = false;
     private float velocidadY = 0f;
-
+    // Doble salto
+    private int saltosRealizados = 0;
+    private static final int MAX_SALTOS = 2;
     // =====================================================
     // CONTROL DE AGACHARSE
     // =====================================================
@@ -128,9 +143,18 @@ public class Main extends ApplicationAdapter {
     // =====================================================
     // PLATAFORMAS
     // =====================================================
-
+    private Rectangle meta;
+    private Texture banderaMeta;
+    private boolean juegoGanado = false;
     private Array<Rectangle> plataformas;
     private Array<Integer> plataformasTipo;
+    // =====================================================
+// PANTALLAS
+// =====================================================
+
+    private Texture pantallaSalida;
+
+    private boolean mostrarPantallaSalida = false;
 
     // =====================================================
     // CREATE
@@ -153,14 +177,49 @@ public class Main extends ApplicationAdapter {
 
         camera.position.set(
             ANCHO_MUNDO / 2f,
-            ALTO_MUNDO / 5f,
+            ALTO_MUNDO / 2f,
             0
         );
+        btnVolverJugar = new Rectangle(
+            120,
+            130,
+            360,
+            360
+        );
 
+        btnSalirVictoria = new Rectangle(
+            1340,
+            130,
+            360,
+            360
+        );
         camera.update();
+        moneda = new Texture("coin.png");
+        pantallaSalida = new Texture("salida.png");
+        pantallaVictoria = new Texture("victoria.png");
+        btnVolverJugar = new Rectangle(120,130,360,360);
+        btnSalirVictoria = new Rectangle(1340,130,360,360);
+
+        inicializarPlataformas();
 
         fondo = new Texture("background.png");
+        musicaFondo = Gdx.audio.newMusic(Gdx.files.internal("musica.ogg"));
+        musicaFondo.setLooping(true);   // Repetir infinitamente
+        musicaFondo.setVolume(1.0f);    // Volumen entre 0 y 1
+        musicaFondo.play();
+        monedas = new Array<>();
 
+        monedas.add(new Rectangle(720, 470, 40, 40));
+        monedas.add(new Rectangle(820, 520, 40, 40));
+        monedas.add(new Rectangle(920, 570, 40, 40));
+        monedas.add(new Rectangle(1020, 440, 40, 40));
+        monedas.add(new Rectangle(1120, 520, 40, 40));
+        monedas.add(new Rectangle(1220, 590, 40, 40));
+        monedas.add(new Rectangle(1320, 670, 40, 40));
+        monedas.add(new Rectangle(1470, 590, 40, 40));
+        monedas.add(new Rectangle(1620, 500, 40, 40));
+        System.out.println("Existe: " + Gdx.files.internal("musica.ogg").exists());
+        System.out.println("Reproduciendo: " + musicaFondo.isPlaying());
         // ---------------------------------------------
         // Animación caminar
         // ---------------------------------------------
@@ -215,6 +274,7 @@ public class Main extends ApplicationAdapter {
         btnArribaInactivo = new Texture("buttons/arriba_inactivo.png");
         btnAbajoActivo = new Texture("buttons/abajo_activo.png");
         btnAbajoInactivo = new Texture("buttons/abajo_inactivo.png");
+        banderaMeta = new Texture("meta.png");
 
         // Regiones táctiles para los dedos pulgares (tamaño 160x160)
         rectBtnIzquierda = new Rectangle(80, 80, 160, 160);
@@ -238,6 +298,22 @@ public class Main extends ApplicationAdapter {
 
         //plataformas.add(new Rectangle(0, 400, 600, 20));
         //plataformasTipo.add(0);
+// Nuevas plataformas
+        plataformas.add(new Rectangle(1100, 450, 50, 50));
+        plataformasTipo.add(0);
+
+        plataformas.add(new Rectangle(1200, 520, 50, 50));
+        plataformasTipo.add(1);
+
+        plataformas.add(new Rectangle(1300, 600, 50, 50));
+        plataformasTipo.add(2);
+
+        plataformas.add(new Rectangle(1450, 520, 50, 50));
+        plataformasTipo.add(3);
+
+        plataformas.add(new Rectangle(1600, 430, 50, 50));
+        plataformasTipo.add(0);
+        meta = new Rectangle(1700, 420, 80, 120);
 
         // Bloques elevados
 
@@ -260,7 +336,84 @@ public class Main extends ApplicationAdapter {
 
     @Override
     public void render() {
+        if (juegoGanado) {
 
+            ScreenUtils.clear(0.15f, 0.15f, 0.2f, 1f);
+
+            camera.update();
+            batch.setProjectionMatrix(camera.combined);
+
+            batch.begin();
+
+            // Dibujar el fondo del juego
+            batch.draw(
+                fondo,
+                0,
+                0,
+                ANCHO_MUNDO,
+                ALTO_MUNDO
+            );
+            if (mostrarPantallaSalida) {
+
+                ScreenUtils.clear(0,0,0,1);
+
+                batch.setProjectionMatrix(camera.combined);
+
+                batch.begin();
+
+                batch.draw(
+                    pantallaSalida,
+                    0,
+                    0,
+                    ANCHO_MUNDO,
+                    ALTO_MUNDO);
+
+                batch.end();
+
+                return;
+            }
+            // Dibujar la pantalla de victoria
+            batch.draw(
+                pantallaVictoria,
+                0,
+                0,
+                ANCHO_MUNDO,
+                ALTO_MUNDO
+            );
+
+            batch.end();
+            if (Gdx.input.justTouched()) {
+
+                tempCoords.set(
+                    Gdx.input.getX(),
+                    Gdx.input.getY(),
+                    0);
+
+                viewport.unproject(tempCoords);
+
+                // -------------------------
+                // BOTÓN VOLVER A JUGAR
+                // -------------------------
+
+                if (btnVolverJugar.contains(tempCoords.x, tempCoords.y)) {
+
+                    reiniciarJuego();
+                }
+
+                // -------------------------
+                // BOTÓN SALIR
+                // -------------------------
+
+                if (btnSalirVictoria.contains(tempCoords.x, tempCoords.y)) {
+
+                    mostrarPantallaSalida = true;
+                    juegoGanado = false;
+                }
+
+            }
+
+            return;
+        }
         float deltaTime = Gdx.graphics.getDeltaTime();
 
         // 1. Leer teclado
@@ -268,7 +421,28 @@ public class Main extends ApplicationAdapter {
 
         // 2. Actualizar física
         updatePhysics(deltaTime);
+        Rectangle jugador = new Rectangle(
+            posXPersonaje,
+            posYPersonaje,
+            ancho,
+            altoNormal
+        );
+        for (int i = monedas.size - 1; i >= 0; i--) {
 
+            if (jugador.overlaps(monedas.get(i))) {
+
+                monedas.removeIndex(i);
+
+                monedasRecolectadas++;
+
+                System.out.println("Monedas: " + monedasRecolectadas);
+
+            }
+
+        }
+        if (jugador.overlaps(meta)) {
+            juegoGanado = true;
+        }
         // 3. Actualizar animaciones
         updateAnimation(deltaTime);
 
@@ -309,6 +483,14 @@ public class Main extends ApplicationAdapter {
             ALTO_MUNDO
         );
 
+        batch.draw(
+            banderaMeta,
+            meta.x,
+            meta.y,
+            meta.width,
+            meta.height
+        );
+
         // Plataformas
 
         for (int i = 0; i < plataformas.size; i++) {
@@ -324,7 +506,21 @@ public class Main extends ApplicationAdapter {
                 plataforma.height
             );
         }
+// =======================
+// Dibujar monedas
+// =======================
 
+        for (Rectangle monedaActual : monedas) {
+
+            batch.draw(
+                moneda,
+                monedaActual.x,
+                monedaActual.y,
+                monedaActual.width,
+                monedaActual.height
+            );
+
+        }
         // Personaje
 
         // Determinar la altura que tendrá el personaje
@@ -435,9 +631,14 @@ public class Main extends ApplicationAdapter {
         }
 
         // 3. Saltar
-        if (saltarJustPressed && !estaSaltando) {
+        // 3. Saltar (permite doble salto)
+        if (saltarJustPressed && saltosRealizados < MAX_SALTOS) {
+
             estaSaltando = true;
+
             velocidadY = VELOCIDAD_SALTO;
+
+            saltosRealizados++;
 
             jumpFrameIndex = 0;
             tiempoAnimacion = 0;
@@ -619,7 +820,7 @@ public class Main extends ApplicationAdapter {
                 // Ya no está saltando
 
                 estaSaltando = false;
-
+                saltosRealizados = 0;
                 // Reiniciar animación
 
                 jumpFrameIndex = 0;
@@ -642,6 +843,8 @@ public class Main extends ApplicationAdapter {
             velocidadY = 0;
 
             estaSaltando = false;
+
+            saltosRealizados = 0;
 
             personajeActual = personajeWalk[0];
         }
@@ -710,6 +913,9 @@ public class Main extends ApplicationAdapter {
     public void dispose() {
 
         batch.dispose();
+        if (musicaFondo != null) {
+            musicaFondo.dispose();
+        }
         fondo.dispose();
 
         for (Texture texture : personajeWalk) {
@@ -727,7 +933,7 @@ public class Main extends ApplicationAdapter {
         for (Texture texture : bloques) {
             texture.dispose();
         }
-
+        moneda.dispose();
         // Liberar texturas de los botones táctiles
         if (btnIzquierdaActivo != null) btnIzquierdaActivo.dispose();
         if (btnIzquierdaInactivo != null) btnIzquierdaInactivo.dispose();
@@ -737,5 +943,21 @@ public class Main extends ApplicationAdapter {
         if (btnArribaInactivo != null) btnArribaInactivo.dispose();
         if (btnAbajoActivo != null) btnAbajoActivo.dispose();
         if (btnAbajoInactivo != null) btnAbajoInactivo.dispose();
+    }
+    private void reiniciarJuego() {
+
+        juegoGanado = false;
+
+        posXPersonaje = 450;
+        posYPersonaje = 1070;
+
+        velocidadY = 0;
+
+        estaSaltando = false;
+
+        frameActual = 0;
+
+        personajeActual = personajeWalk[0];
+
     }
 }
